@@ -7,7 +7,7 @@ Everything from unboxing to a finished letter, one step at a time. If you only r
 
 1. [What you need](#1-what-you-need)
 2. [Install InkPlot](#2-install-inkplot)
-3. [Start the studio](#3-start-the-studio)
+3. [Start InkPlot](#3-start-inkplot)
 4. [Set up the printer (once)](#4-set-up-the-printer-once)
 5. [Calibrate the pen](#5-calibrate-the-pen)
 6. [Your first plot](#6-your-first-plot)
@@ -51,17 +51,20 @@ including Python 3.11 if you don't have it (no password needed). It shows each s
 Getting InkPlot into ~/InkPlot
   ✓ Downloaded
 
-[1/5] Python 3.11
-[2/5] Python environment
-[3/5] Libraries
+[1/6] Python 3.11
+[2/6] Python environment
+[3/6] Libraries
   ✓ Installing TensorFlow and the rest (1m 00s)
-[4/5] Handwriting model
-[5/5] Shortcuts
+[4/6] Handwriting model
+[5/6] Shortcuts
+  ✓ The InkPlot app
+[6/6] Starting InkPlot
+  ✓ Opening InkPlot
 
   ✓ InkPlot is installed
 ```
 
-It takes 5–10 minutes the first time. If something goes wrong it stops with a ✗, says which step failed and
+When it's done, InkPlot opens in your browser. It takes 5–10 minutes the first time. If something goes wrong it stops with a ✗, says which step failed and
 shows the last lines of its log.
 
 **To update or remove InkPlot later, run the same line again.** It sees InkPlot is already there and asks:
@@ -80,29 +83,36 @@ Rather download it yourself? Click **Code > Download ZIP** on the
 [InkPlot page](https://github.com/itwasfineincad/inkplot), unzip it, then run `setup/install.sh` in that folder
 (on a Mac you can double-click **Install InkPlot.command**).
 
-## 3. Start the studio
+## 3. Start InkPlot
 
-- **Mac**: double-click **handwriting/My Handwriting.command** in the InkPlot folder.
-- **Linux**: choose **InkPlot** in your app menu, or run `inkplot` in a terminal.
-- Either system: run `~/InkPlot/inkplot` in Terminal.
+- **Mac**: click the **InkPlot** app. It's in Launchpad and in Spotlight (⌘ Space, type InkPlot); keep it in the
+  Dock. While the app is open, InkPlot runs. **Quit the app** (right-click its Dock icon > Quit) to stop it.
+- **Linux**: click **InkPlot** in your app menu. Right-click it for **Stop InkPlot**.
 
-A Terminal window opens (leave it open: it *is* the studio) and your browser opens **http://127.0.0.1:8765**.
-To stop the studio, close that window or press Ctrl+C.
+It opens in your browser at **http://127.0.0.1:8765**. Clicking the icon again while it runs just opens the page.
+The first time on a Mac, if InkPlot is in a OneDrive, iCloud or Documents folder, macOS asks whether **InkPlot may
+access those files**: click **Allow**.
 
-**Run it in the background** instead, with no window to keep open:
+Want it to start by itself whenever you log in? Run `inkplot autostart on` (on a Mac it adds the app to your Login
+Items; on Linux it becomes a systemd user service). `inkplot autostart off` undoes it. From Terminal:
 
-```bash
-inkplot start
-```
+| Command | What it does |
+|---|---|
+| `inkplot` | open it in the browser (starts it if needed) |
+| `inkplot stop` | stop it (on a Mac this quits the app) |
+| `inkplot start` | start it again |
+| `inkplot status` | is it running, and where |
+| `inkplot autostart on` | start it by itself when you log in (`off` undoes it) |
+| `inkplot restart` | stop and start it (after changing files by hand) |
 
-It opens the browser and leaves the studio running after you close Terminal. `inkplot status` says whether it's
-running and where, `inkplot open` opens it in the browser again, and `inkplot stop` stops it. On Linux the app menu
-entry starts it this way; right-click the icon for **Stop InkPlot**. On a Mac, if `inkplot` isn't found, use
-`~/InkPlot/inkplot start`.
+Updating InkPlot restarts it if it's running, so the new version is used straight away. If `inkplot` isn't
+found, open a new Terminal window, or use `~/InkPlot/inkplot`.
 
-> **"My Handwriting.command" can't be opened** (or "Apple could not verify…")? macOS asks this the first time.
-> Right-click it, choose **Open**, then **Open** again. On newer macOS: **System Settings > Privacy & Security**,
-> scroll down, and click **Open Anyway**.
+**The first time you open it**, the **Get started** guide opens. It takes you through six short steps: choose
+your printer, set the pen length and pad, turn off the printer settings that can pause a plot, calibrate the pen
+and do a first rehearsal plot. Your progress is saved, so you can stop and carry on later from the **Setup**
+button at the top right (it shows how many steps are done). The next two sections explain the same steps in more
+detail.
 
 The studio has three pages, in the bar at the top:
 
@@ -280,10 +290,14 @@ broken strokes or letters at the wrong size. The skill is in `.claude/skills/han
 | A **red message** on the Print tab | It says what's wrong, e.g. something in the red area or over a magnet. Move or shrink that item. Files are only saved once the check passes. |
 | The printer **can't read the SD card** | Eject it first (**Plot… > Save to > Eject**). **Clean card** next to it removes hidden macOS files the printer may show as junk. |
 | The **first AI writing is slow** | Normal: the model loads for about 30 seconds. After that each line takes a few seconds. |
-| The page looks **unstyled**, or something new is missing, after updating | Restart the studio: close its Terminal window and start it again, or run `inkplot restart` if it runs in the background. |
-| **`inkplot start`** says it didn't start | It shows the last lines of its log; `inkplot log` shows more. Often another copy is already running: try `inkplot stop` first. |
+| The page looks **unstyled**, or something new is missing, after updating | Run `inkplot restart`, then reload the page. |
+| The page **doesn't load** at 127.0.0.1:8765 | InkPlot isn't running: open the InkPlot app or run `inkplot start`. `inkplot status` says what's going on. |
+| **`inkplot start`** says it didn't start | It shows the last lines of its log; `inkplot log` shows more. |
+| The InkPlot app says **"InkPlot can't be found"** | The InkPlot folder was moved or removed. Run the install line again. |
 | The AI writing doesn't start | It waits for you: press **Write it now**. **Stop** halts it after the line it's on. |
 | **"can't be opened"** when double-clicking a .command file (Mac) | Right-click it, choose **Open**, then **Open**. Or use System Settings > Privacy & Security > Open Anyway. |
+| macOS asks whether **InkPlot may access files** in OneDrive, iCloud or Documents | Click **Allow**: InkPlot reads its own files there. If you clicked Don't Allow: System Settings > Privacy & Security > Files and Folders > InkPlot. |
+| InkPlot **opens at login** and you don't want it to | `inkplot autostart off`, or remove it in System Settings > General > Login Items. |
 | The installer says **'patch' or 'git' is needed** (Linux) | Run `sudo apt install patch`, then run the install line again. |
 | **`inkplot`: command not found** (Linux) | Open a new terminal, or run `~/InkPlot/inkplot`. |
 | An accent sits on the wrong letter, or the AI writing has a scribble | Click **Shuffle** for a new attempt, or raise **Neatness**. |

@@ -5,7 +5,9 @@
 #   3. installs the libraries
 #   4. downloads the handwriting model (github.com/sjvasquez/handwriting-synthesis, pinned commit)
 #      into handwriting-synthesis/ and applies setup/model.patch
-#   5. adds the "inkplot" command (and on Linux an app-menu entry)
+#   5. adds the "inkplot" command, and an InkPlot app (~/Applications on a Mac, the app menu on Linux)
+#   6. starts InkPlot (an update restarts it, so the new version is used). Starting by itself at login is
+#      optional: inkplot autostart on (the app in Login Items on a Mac, a systemd user service on Linux).
 # Safe to run again: it skips what is already done.
 # Colour and symbols only in a real terminal; NO_COLOR or a dumb terminal gives plain ASCII.
 set -euo pipefail
@@ -17,7 +19,7 @@ SYN="$ROOT/handwriting-synthesis"
 OS="$(uname -s)"
 TMPD="${TMPDIR:-/tmp}"
 LOG="$(mktemp "${TMPD%/}/inkplot-install.XXXXXX")"
-STEPS=5
+STEPS=6
 TILDE="~"            # a variable, so bash 5 does not expand it back to the home folder
 STEP=0
 
@@ -217,7 +219,7 @@ if [ "$OS" = Linux ]; then
 Type=Application
 Name=InkPlot
 Comment=Handwriting for a pen plotter
-Exec="$ROOT/inkplot" start
+Exec="$ROOT/inkplot"
 Icon=$ROOT/handwriting/static/icon.svg
 Terminal=false
 Categories=Graphics;
@@ -228,6 +230,30 @@ Name=Stop InkPlot
 Exec="$ROOT/inkplot" stop
 EOF
   ok "InkPlot in your app menu"
+else
+  if "$ROOT/inkplot" app >>"$LOG" 2>&1; then ok "The ${B}InkPlot${R} app ${D}(~/Applications: Launchpad, Spotlight, drag it to the Dock)${R}"
+  else note "Couldn't make the InkPlot app; start it with: inkplot start"; fi
+fi
+
+# ---- 6. start it ---------------------------------------------------------------------------------
+step "Starting InkPlot"
+ST="${XDG_STATE_HOME:-$HOME/.local/state}/inkplot"
+AUTO=0; WAS=0; URL="http://127.0.0.1:8765/"
+"$ROOT/inkplot" status >/dev/null 2>&1 && WAS=1
+# starting by itself at login is something you turn on (inkplot autostart on); an update keeps that choice
+if [ -f "$ST/autostart-on" ] || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/inkplot.service" ]; then
+  if "$ROOT/inkplot" autostart on >>"$LOG" 2>&1; then AUTO=1; ok "Still starts by itself when you log in"; fi
+fi
+if [ $WAS = 1 ]; then
+  "$ROOT/inkplot" restart >>"$LOG" 2>&1 && ok "Restarted, so the new version is used" || note "Restart it with: inkplot restart"
+elif [ $AUTO = 1 ] && [ "$OS" != Darwin ]; then
+  ok "Running at ${B}${URL}${R}"
+elif [ -z "${INKPLOT_NO_BROWSER:-}" ]; then
+  if [ "$OS" = Darwin ] && [ -d "$HOME/Applications/InkPlot.app" ]; then
+    open "$HOME/Applications/InkPlot.app" && ok "Opening InkPlot"
+  elif "$ROOT/inkplot" start >>"$LOG" 2>&1; then
+    ok "Running at ${B}${URL}${R}"
+  fi
 fi
 rm -f "$LOG"
 
@@ -238,15 +264,16 @@ LINE=""; for _ in $(seq 1 58); do LINE="$LINE$H"; done
 printf '\n  %s%s%s\n' "$D" "$LINE" "$R"
 printf '  %s%s InkPlot is installed%s\n\n' "$GRN$B" "$OK" "$R"
 if [ "$OS" = Darwin ]; then
-  printf '  %sStart it%s    double-click %shandwriting/My Handwriting.command%s\n' "$B" "$R" "$B" "$R"
-  printf '              in %s, or run %s%s%s\n' "${ROOT/#$HOME/$TILDE}" "$B" "$CMD" "$R"
+  printf '  %sStart it%s    click the %sInkPlot%s app: Launchpad, Spotlight, or keep it in the Dock\n' "$B" "$R" "$B" "$R"
+  printf '  %sStop it%s     quit the app (or run %s%s stop%s)\n' "$B" "$R" "$B" "$CMD" "$R"
 else
-  printf '  %sStart it%s    pick %sInkPlot%s in your app menu, or run %s%s%s\n' "$B" "$R" "$B" "$R" "$B" "$CMD" "$R"
+  printf '  %sStart it%s    click %sInkPlot%s in your app menu (or run %s%s%s)\n' "$B" "$R" "$B" "$R" "$B" "$CMD" "$R"
+  printf '  %sStop it%s     %s%s stop%s, or right-click the menu entry > Stop InkPlot\n' "$B" "$R" "$B" "$CMD" "$R"
 fi
-printf '  %sThen%s        Plotter %s Machine: choose your printer and calibrate the pen\n' "$B" "$R" "$DOT"
+printf '  %sFirst time%s  the Get started guide opens: printer, pen and calibration, step by step\n' "$B" "$R"
 printf '  %sGuide%s       https://github.com/itwasfineincad/inkplot/blob/main/docs/GUIDE.md\n' "$B" "$R"
-printf '  %sBackground%s  %s%s start%s runs it with no window to keep open; %s%s stop%s stops it\n' "$B" "$R" "$B" "$CMD" "$R" "$B" "$CMD" "$R"
 printf '  %sLater%s       run the install line again to update or remove InkPlot\n' "$B" "$R"
+[ $AUTO = 1 ] || printf '  %sOptional%s    %s%s autostart on%s starts it by itself when you log in\n' "$B" "$R" "$B" "$CMD" "$R"
 if [ "$OS" = Linux ]; then
   has tesseract || printf '\n  %s%s Optional: sudo apt install tesseract-ocr for better AI handwriting%s\n' "$D" "$DOT" "$R"
   has pdftoppm || printf '  %s%s Optional: sudo apt install poppler-utils to scan font templates saved as PDF%s\n' "$D" "$DOT" "$R"

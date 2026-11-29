@@ -16,6 +16,7 @@ files go to out/.
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -68,7 +69,15 @@ def setup_info():
                 calibrated_on=c.get('calibrated'))
 
 
+_setup_lock = threading.Lock()
+
+
 def save_setup(upd):
+    with _setup_lock:   # the guide can send several saves at once (ticking boxes quickly)
+        _save_setup(upd)
+
+
+def _save_setup(upd):
     d = load_setup() or {}
     for k in ('step', 'done', 'dismissed'):
         if k in upd:
@@ -436,6 +445,8 @@ def main():
     if '--no-browser' not in sys.argv:
         threading.Timer(0.4, webbrowser.open, [url]).start()
     try:
+        # inkplot stop sends TERM: exit cleanly, so launchd/systemd don't treat it as a crash and restart it
+        signal.signal(signal.SIGTERM, lambda *_: os._exit(0))   # files are written whole (os.replace), so nothing is left half-saved
         server.serve_forever()
     except KeyboardInterrupt:
         pass

@@ -251,6 +251,7 @@ dialog.onb { width: 880px; padding: 0; }
 .onb__err { margin-top: 12px; font-size: 14px; }
 .onb-open.pending { color: var(--ink); background: var(--tint); }
 .onb-open.pending::before { background: var(--action); border-color: var(--action); }
+@media (max-width: 1180px) { .onb-n { display: none; } .appbar__tools { gap: 4px; } }   /* the Plotter's top bar is full at this width */
 @media (max-width: 760px) {
   .onb__grid { grid-template-columns: 1fr; min-height: 0; }
   .onb__steps { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }

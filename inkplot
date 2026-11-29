@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # InkPlot's command (macOS and Linux).
 #
-#   inkplot           run the studio here: it opens in your browser; close the window or press Ctrl+C to stop it
-#   inkplot start     run it in the background (no window to keep open) and open the browser
-#   inkplot stop      stop the one running in the background
-#   inkplot status    is it running, and where
-#   inkplot open      open it in the browser again
-#   inkplot restart   stop it and start it again (after an update)
-#   inkplot log       show what it has printed
+#   inkplot                 open InkPlot in the browser (starts it if it isn't running)
+#   inkplot start           start it in the background and open the browser
+#   inkplot stop            stop it
+#   inkplot restart         stop it and start it again
+#   inkplot status          is it running, and where
+#   inkplot log             show what it has printed
+#   inkplot autostart on    start it by itself each time you log in
+#   inkplot autostart off   stop doing that
+#   inkplot app             (Mac) make the InkPlot app in ~/Applications
+#   inkplot here            run it in this window (Ctrl+C stops it)
+#
+# On a Mac the InkPlot app is what runs it: open the app and InkPlot starts, quit the app and it stops, and
+# "start at login" puts the app in your Login Items. (A launchd service can't read files in OneDrive or other
+# protected folders; an app you open can, once you click Allow.) On Linux it is a systemd user service.
 set -e
 SRC="$0"
 while [ -L "$SRC" ]; do                      # follow the ~/.local/bin/inkplot link back to this folder
@@ -15,19 +22,26 @@ while [ -L "$SRC" ]; do                      # follow the ~/.local/bin/inkplot l
   case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac
 done
 ROOT="$(cd "$(dirname "$SRC")" && pwd)"
+SELF="$ROOT/inkplot"
 PY="${INKPLOT_VENV:-$HOME/.venvs/handwriting-synthesis}/bin/python"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/inkplot"
 PIDFILE="$STATE/inkplot.pid"
 LOG="$STATE/inkplot.log"
 NOISE="WARNING|Instructions for updating|deprecat|LSTMCell|non-resource|^\s*$|^  "
+OS="$(uname -s)"
+APP="$HOME/Applications/InkPlot.app"
+APP_ID="com.itwasfineincad.inkplot.app"
+UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/inkplot.service"
 export TF_CPP_MIN_LOG_LEVEL=3
 
-if [ ! -x "$PY" ]; then
-  echo "InkPlot isn't installed yet. Run:  $ROOT/setup/install.sh"
-  exit 1
-fi
+need_install() {
+  if [ ! -x "$PY" ]; then
+    echo "InkPlot isn't installed yet. Run:  $ROOT/setup/install.sh"
+    exit 1
+  fi
+}
 
-running() {   # the background studio's process id, if it is still running
+running() {   # the studio's process id, if it is running in the background
   local pid
   [ -f "$PIDFILE" ] || return 1
   pid="$(cat "$PIDFILE" 2>/dev/null)"
@@ -42,72 +56,266 @@ running() {   # the background studio's process id, if it is still running
 url() { grep -o 'http://127\.0\.0\.1:[0-9]*/' "$LOG" 2>/dev/null | tail -1; }
 browse() {
   [ -n "${INKPLOT_NO_BROWSER:-}" ] && return 0      # for tests
-  if [ "$(uname -s)" = Darwin ]; then open "$1"; else xdg-open "$1" >/dev/null 2>&1 || echo "Open $1 in your browser."; fi
+  if [ "$OS" = Darwin ]; then open "$1"; else xdg-open "$1" >/dev/null 2>&1 || echo "Open $1 in your browser."; fi
+}
+wait_up() {   # wait up to 60 s for the studio to print its address (the first start after installing is slow)
+  local i
+  for i in $(seq 1 300); do
+    [ -n "$(running)" ] && [ -n "$(url)" ] && return 0
+    if [ "$i" -gt 10 ] && ! running >/dev/null; then return 1; fi    # it stopped (systemd may take a moment to start it)
+    sleep 0.2
+  done
+  return 1
+}
+wait_down() { for _ in $(seq 1 50); do running >/dev/null || return 0; sleep 0.2; done; return 1; }
+failed() {
+  echo "InkPlot didn't start. The last lines of its log ($LOG):"
+  grep -v -E "$NOISE" "$LOG" 2>/dev/null | tail -n 15
+  exit 1
+}
+
+just_logged_in() {   # Mac: did this login start less than 2 minutes ago?
+  local e
+  e="$(ps -o etime= -p "$(pgrep -xu "$(id -u)" loginwindow | head -1)" 2>/dev/null | tr -d ' ')"
+  case "$e" in [0-9]:[0-9][0-9]|0[01]:[0-9][0-9]) return 0 ;; *) return 1 ;; esac
+}
+
+# ---- starting by itself at login -----------------------------------------------------------------
+has_systemd() { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }
+autostart_on() {
+  if [ "$OS" = Darwin ]; then [ -f "$STATE/autostart-on" ]
+  else [ -f "$UNIT" ] && has_systemd; fi
+}
+passed_env() {   # settings to hand on to the systemd service (test folders and the like)
+  env | grep -E '^(INKPLOT_(VENV|CONFIG|PLOTS|FONTS|OCR)|PLOTTER_STATE)=' || true
+}
+write_unit() {
+  mkdir -p "$(dirname "$UNIT")"
+  {
+    echo '[Unit]'
+    echo 'Description=InkPlot handwriting studio'
+    echo ''
+    echo '[Service]'
+    echo "ExecStart=/bin/bash \"$SELF\" serve"
+    passed_env | while IFS= read -r kv; do echo "Environment=\"$kv\""; done
+    echo 'Restart=on-failure'
+    echo 'RestartSec=5'
+    echo ''
+    echo '[Install]'
+    echo 'WantedBy=default.target'
+  } > "$UNIT"
+  systemctl --user daemon-reload
+  systemctl --user enable inkplot.service >/dev/null 2>&1
+}
+login_item() {   # Mac: add or remove the InkPlot app in Login Items (macOS may ask to let Terminal do this)
+  osascript -e 'tell application "System Events" to delete (every login item whose name is "InkPlot")' >/dev/null 2>&1 || true
+  [ "$1" = add ] || return 0
+  osascript -e "tell application \"System Events\" to make login item at end with properties {path:\"$APP\", hidden:true}" >/dev/null 2>&1
+}
+
+stop_all() {   # stop it, however it was started; prints nothing
+  if [ "$OS" != Darwin ] && autostart_on; then systemctl --user stop inkplot.service 2>/dev/null || true; fi
+  if pid="$(running)"; then
+    kill "$pid" 2>/dev/null || true
+    wait_down || kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "$PIDFILE"
+}
+
+start_bg() {   # start it in the background
+  mkdir -p "$STATE"
+  : > "$LOG"
+  if [ "$OS" != Darwin ] && autostart_on; then
+    systemctl --user start inkplot.service
+  else
+    cd "$ROOT/handwriting"
+    # its own process, so closing the terminal doesn't stop it; output goes to the log
+    PYTHONUNBUFFERED=1 nohup "$PY" handwriting_ui.py --no-browser "$@" >>"$LOG" 2>&1 </dev/null &
+    echo $! > "$PIDFILE"
+  fi
+  wait_up || failed
+}
+
+make_app() {   # Mac: a small stay-open AppleScript app. Opening it starts InkPlot; quitting it stops InkPlot.
+  local tmp src
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/inkplot-app.XXXXXX")"
+  src="$tmp/InkPlot.applescript"
+  cat > "$src" <<EOF
+-- InkPlot: opening this app starts InkPlot and opens it in your browser; quitting it stops InkPlot.
+property inkplot : "$(printf '%s' "$SELF" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+
+on run
+	startInkPlot("--app")
+end run
+
+on reopen
+	startInkPlot("")
+end reopen
+
+on startInkPlot(how)
+	set cmd to "/bin/bash " & quoted form of inkplot & " start " & how
+	try
+		do shell script cmd
+	on error msg
+		display alert "InkPlot didn't start" message msg as critical
+		quit
+	end try
+end startInkPlot
+
+on quit
+	try
+		do shell script "/bin/bash " & quoted form of inkplot & " stop"
+	end try
+	continue quit
+end quit
+EOF
+  rm -rf "$tmp/InkPlot.app"
+  osacompile -s -o "$tmp/InkPlot.app" "$src" >/dev/null
+  cp "$ROOT/setup/InkPlot.icns" "$tmp/InkPlot.app/Contents/Resources/applet.icns" 2>/dev/null || true
+  rm -f "$tmp/InkPlot.app/Contents/Resources/Assets.car"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $APP_ID" "$tmp/InkPlot.app/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $APP_ID" "$tmp/InkPlot.app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :NSAppleEventsUsageDescription string 'InkPlot runs its studio in the background.'" \
+    "$tmp/InkPlot.app/Contents/Info.plist" 2>/dev/null || true
+  codesign --force --deep -s - "$tmp/InkPlot.app" >/dev/null 2>&1 || true
+  # replace the old app only if this one differs, so macOS keeps the permissions you gave it
+  if [ -d "$APP" ] && diff -q "$src" "$APP/Contents/Resources/InkPlot.applescript" >/dev/null 2>&1 \
+     && cmp -s "$ROOT/setup/InkPlot.icns" "$APP/Contents/Resources/applet.icns"; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  cp "$src" "$tmp/InkPlot.app/Contents/Resources/InkPlot.applescript"
+  codesign --force --deep -s - "$tmp/InkPlot.app" >/dev/null 2>&1 || true
+  mkdir -p "$HOME/Applications"
+  rm -rf "$APP"
+  mv "$tmp/InkPlot.app" "$APP"
+  rm -rf "$tmp"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
 }
 
 case "${1:-}" in
   start|--background|-b|bg)
     shift
-    if pid="$(running)"; then
-      echo "InkPlot is already running at $(url) (process $pid)."
-      browse "$(url)"
-      exit 0
+    if [ "${1:-}" = --app ]; then                # the app opening: at login, don't open the browser
+      shift
+      just_logged_in && INKPLOT_NO_BROWSER=1
     fi
-    mkdir -p "$STATE"
-    : > "$LOG"
-    cd "$ROOT/handwriting"
-    # its own session, so closing the terminal doesn't stop it; output goes to the log
-    PYTHONUNBUFFERED=1 nohup "$PY" handwriting_ui.py --no-browser "$@" >>"$LOG" 2>&1 </dev/null &
-    echo $! > "$PIDFILE"
-    for _ in $(seq 1 100); do
-      [ -n "$(url)" ] && break
-      kill -0 "$(cat "$PIDFILE")" 2>/dev/null || break
-      sleep 0.2
-    done
-    if [ -z "$(url)" ]; then
-      echo "InkPlot didn't start. The last lines of its log ($LOG):"
-      grep -v -E "$NOISE" "$LOG" | tail -n 15
-      rm -f "$PIDFILE"
-      exit 1
+    need_install
+    if running >/dev/null; then
+      echo "InkPlot is already running at $(url)"
+    else
+      start_bg "$@"
+      echo "InkPlot is running at $(url)"
     fi
-    echo "InkPlot is running in the background at $(url)"
-    echo "Stop it with:  inkplot stop"
     browse "$(url)"
     ;;
+  ""|open)
+    if running >/dev/null; then
+      browse "$(url)"
+    elif [ "$OS" = Darwin ] && [ -d "$APP" ]; then
+      open "$APP"                      # the app runs it, so macOS lets it read your files
+    else
+      exec "$SELF" start
+    fi
+    ;;
   stop)
-    if pid="$(running)"; then
-      kill "$pid"
-      for _ in $(seq 1 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
-      kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-      rm -f "$PIDFILE"
+    if running >/dev/null; then
+      if [ "$OS" = Darwin ] && pgrep -qf "$APP/Contents/MacOS"; then
+        osascript -e 'tell application id "'"$APP_ID"'" to quit' >/dev/null 2>&1 || true   # quitting the app stops it
+        wait_down || true
+      fi
+      stop_all
       echo "InkPlot has stopped."
     else
-      rm -f "$PIDFILE"
-      echo "InkPlot isn't running in the background."
+      stop_all
+      echo "InkPlot isn't running."
     fi
     ;;
   restart)
-    "$SRC" stop >/dev/null
-    exec "$SRC" start
+    need_install
+    stop_all
+    start_bg
+    echo "InkPlot is running again at $(url)"
     ;;
   status)
-    if pid="$(running)"; then echo "InkPlot is running at $(url) (process $pid)."
-    else echo "InkPlot isn't running in the background."; exit 1; fi
-    ;;
-  open)
-    if running >/dev/null; then browse "$(url)"
-    else echo "InkPlot isn't running in the background. Start it with:  inkplot start"; exit 1; fi
+    if pid="$(running)"; then echo "InkPlot is running at $(url) (process $pid)."; up=0
+    else echo "InkPlot isn't running."; up=1; fi
+    if autostart_on; then echo "It starts by itself when you log in."
+    else echo "It doesn't start by itself (turn that on with:  inkplot autostart on)."; fi
+    exit $up
     ;;
   log)
     [ -f "$LOG" ] && grep -v -E "$NOISE" "$LOG" | tail -n 40 || echo "No log yet."
     ;;
-  -h|--help|help)
-    sed -n '2,10p' "$SRC" | sed 's/^# \{0,1\}//'
+  autostart)
+    case "${2:-}" in
+      on)
+        need_install
+        mkdir -p "$STATE"
+        rm -f "$STATE/autostart-off"
+        if [ "$OS" = Darwin ]; then
+          make_app
+          if login_item add; then
+            : > "$STATE/autostart-on"
+            echo "InkPlot will start by itself when you log in (the InkPlot app is in your Login Items)."
+          else
+            echo "Couldn't add InkPlot to your Login Items. Add it yourself: System Settings > General > Login Items,"
+            echo "press + and choose InkPlot in your Applications folder."
+            exit 1
+          fi
+        else
+          if ! has_systemd; then
+            echo "This computer has no systemd for your user, so InkPlot can't start by itself."
+            echo "Start it with:  inkplot start"
+            exit 1
+          fi
+          stop_all
+          write_unit
+          start_bg
+          echo "InkPlot is running at $(url) and will start by itself when you log in."
+        fi
+        ;;
+      off)
+        if [ "$OS" = Darwin ]; then
+          login_item remove
+          rm -f "$STATE/autostart-on"
+        elif [ -f "$UNIT" ]; then
+          if has_systemd; then systemctl --user disable --now inkplot.service >/dev/null 2>&1 || true; fi
+          rm -f "$UNIT"
+          has_systemd && systemctl --user daemon-reload || true
+        fi
+        mkdir -p "$STATE"; : > "$STATE/autostart-off"     # so an update leaves it off
+        echo "InkPlot won't start by itself any more."
+        ;;
+      "")
+        if autostart_on; then echo "On: InkPlot starts by itself when you log in."
+        else echo "Off: start InkPlot with  inkplot start  (or turn this on with  inkplot autostart on)."; fi
+        ;;
+      *) echo "Use:  inkplot autostart on   or   inkplot autostart off"; exit 2 ;;
+    esac
     ;;
-  ""|--*)
-    # run here, in this window
+  app)
+    [ "$OS" = Darwin ] || { echo "The app is for macOS. On Linux, InkPlot is in your app menu."; exit 1; }
+    make_app
+    echo "The InkPlot app is in $APP: find it in Launchpad or Spotlight, and keep it in the Dock."
+    ;;
+  serve)
+    # what systemd runs: the studio, with its output in the log
+    need_install
+    mkdir -p "$STATE"
+    : > "$LOG"
+    echo $$ > "$PIDFILE"
+    cd "$ROOT/handwriting"
+    PYTHONUNBUFFERED=1 exec "$PY" handwriting_ui.py --no-browser >>"$LOG" 2>&1 </dev/null
+    ;;
+  here|--*)
+    [ "${1:-}" = here ] && shift
+    need_install
     cd "$ROOT/handwriting"
     exec "$PY" handwriting_ui.py "$@" 2> >(grep -v -E "$NOISE" >&2)
+    ;;
+  -h|--help|help)
+    sed -n '2,17p' "$SRC" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "Unknown command: $1. Try: inkplot start, inkplot stop, inkplot status (or inkplot help)."

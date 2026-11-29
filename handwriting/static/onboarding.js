@@ -212,14 +212,15 @@
     }
     const n = STEPS.filter(s => done(s.id)).length;
     b.classList.toggle('pending', !finished());
-    b.textContent = finished() ? 'Setup' : `Setup ${n}/${STEPS.length}`;
+    b.innerHTML = finished() ? 'Setup' : `Setup<span class="onb-n"> ${n}/${STEPS.length}</span>`;
+    b.setAttribute('aria-label', finished() ? 'Setup' : `Setup, ${n} of ${STEPS.length} steps done`);
   }
 
   async function start() {
     try { info = await api('/setup'); } catch (e) { return; }
     paintButton();
     if (onPlotter && location.hash === '#calibrate') {
-      history.replaceState(null, '', location.pathname);
+      window.history.replaceState(null, '', location.pathname);   // window.: the Plotter page has its own `history` (undo)
       // wait for the Plotter page to load the machine settings, then open its Calibrate window
       for (let i = 0; i < 50 && !($('calstate') && $('calstate').textContent.trim()); i++) await new Promise(r => setTimeout(r, 200));
       if ($('cal-open')) { $('cal-open').click(); watchCal(); }

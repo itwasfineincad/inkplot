@@ -83,9 +83,13 @@ def _save_rate(rate):
         pass
 
 
+_busy = threading.Event()                 # set while generate() runs, including while the model loads
+
+
 def stop():
-    """Ask the writing to stop. The line being written is finished and kept; the model can't be cut off mid-line."""
-    if progress.get('phase') in ('writing', 'checking'):
+    """Ask the writing to stop. The line being written is finished and kept; the model can't be cut off mid-line.
+    Pressed while the model is still loading, it stops before the first line."""
+    if _busy.is_set():
         _stop.set()
         progress.update(stopping=True)
     return status()
@@ -342,6 +346,17 @@ def _phrase_texts(items):
 
 
 def generate(text, d):
+    _stop.clear()
+    _busy.set()
+    try:
+        return _generate(text, d)
+    finally:
+        _busy.clear()
+        _stop.clear()
+        progress.update(stopping=False)
+
+
+def _generate(text, d):
     """
     Write every phrase that isn't cached yet, one line at a time: each line is
     saved to the cache as soon as it is done, so the page can show it while the
@@ -366,7 +381,6 @@ def generate(text, d):
     if not _ready.is_set():
         raise RuntimeError(_error or 'the model is not loaded')
     os.makedirs(CACHE, exist_ok=True)
-    _stop.clear()
     with _lock:
         n = s['attempts']
         chars = [sum(len(t) for t in g) for g in todo]

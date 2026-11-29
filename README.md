@@ -13,14 +13,12 @@ macOS or Linux, about 2 GB free. Paste this into Terminal:
 curl -fsSL https://raw.githubusercontent.com/itwasfineincad/inkplot/main/setup/get.sh | bash
 ```
 
-It puts InkPlot in `~/InkPlot` and fetches Python 3.11 if you don't have it. Run the same line again to update
-or remove it.
+It puts InkPlot in `~/InkPlot`, fetches Python 3.11 if you don't have it, and opens InkPlot in your browser.
+After that, start it by clicking the **InkPlot** icon (Launchpad, Spotlight or the Dock on a Mac, the app menu on
+Linux); quit the app to stop it. Run the same install line again to update or remove it.
 
-To start it, double-click `handwriting/My Handwriting.command` on a Mac, or pick InkPlot in the app menu on
-Linux (or run `inkplot`). It opens in your browser. To keep it running without a window open, use
-`inkplot start`, and `inkplot stop` when you're done. Before your first plot, choose your printer and calibrate the
-pen under Plotter > Machine, then use Plot… and do a pen-up run first. The [guide](docs/GUIDE.md) walks through
-every step.
+The first time, a **Get started** guide takes you through choosing your printer, setting up the pen,
+calibrating and a first pen-up rehearsal. The [guide](docs/GUIDE.md) covers every step in more detail.
 
 ## What you get
 
@@ -86,7 +84,7 @@ handwriting/            the studio: server, Write, Plotter and Fonts pages, plot
 handwriting-synthesis/  safety checker, calibration, magnet and printer-profile tools; the AI model goes here
 blueprints/             line drawings to plot, with credits
 setup/                  get.sh (install, update, remove), install.sh and the patch applied to the AI model
-inkplot                 starts the studio
+inkplot                 open, start, stop and autostart InkPlot (inkplot help)
 *.command               double-click shortcuts on a Mac: install, uninstall, and start (in handwriting/)
 docs/                   the guide and its pictures
 .claude/skills/         the Claude Code skill that coaches you through making a handwriting font

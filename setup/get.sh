@@ -139,6 +139,7 @@ if [ "$MODE" = remove ]; then
   [ $INSTALLED = 1 ] && note "$(short "$DIR")  $(du -sh "$DIR" 2>/dev/null | cut -f1)"
   [ -d "$VENV" ] && note "$(short "$VENV")  $(du -sh "$VENV" 2>/dev/null | cut -f1)  (InkPlot's Python libraries)"
   [ -L "$HOME/.local/bin/inkplot" ] && note "the inkplot command"
+  [ -d "$HOME/Applications/InkPlot.app" ] && note "the InkPlot app"
   [ -f "$HOME/.local/share/applications/inkplot.desktop" ] && note "InkPlot in the app menu"
   mine=()
   if [ $INSTALLED = 1 ]; then
@@ -164,6 +165,16 @@ if [ "$MODE" = remove ]; then
     done
     ok "Your files are in $(short "$SAVED")"
   fi
+  if [ -x "$DIR/inkplot" ]; then "$DIR/inkplot" stop >/dev/null 2>&1 || true; "$DIR/inkplot" autostart off >/dev/null 2>&1 || true; fi
+  if [ "$OS" = Darwin ]; then launchctl bootout "gui/$(id -u)/com.itwasfineincad.inkplot" >/dev/null 2>&1 || true; fi
+  rm -f "$HOME/Library/LaunchAgents/com.itwasfineincad.inkplot.plist"
+  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/inkplot.service" ]; then
+    systemctl --user disable --now inkplot.service >/dev/null 2>&1 || true
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/inkplot.service"
+  fi
+  rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/inkplot"
+  if [ -d "$HOME/Applications/InkPlot.app" ]; then rm -rf "$HOME/Applications/InkPlot.app"; ok "Removed the InkPlot app"; fi
+  ok "Stopped InkPlot"
   [ -L "$HOME/.local/bin/inkplot" ] && rm -f "$HOME/.local/bin/inkplot" && ok "Removed the inkplot command"
   if [ -f "$HOME/.local/share/applications/inkplot.desktop" ]; then
     rm -f "$HOME/.local/share/applications/inkplot.desktop" && ok "Removed InkPlot from the app menu"
