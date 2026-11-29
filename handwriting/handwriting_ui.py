@@ -276,6 +276,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(plotjob.clean_card(req.get('dest'), bool(req.get('really'))))
         elif path == '/plot/placement':
             self._send(plotjob.placement(req))
+        elif path == '/plot/topstart':
+            self._send(plotjob.top_start(req))
         elif path == '/plot/pages':
             self._send(plotjob.pages(req))
         elif path == '/plot/machine':

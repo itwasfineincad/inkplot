@@ -211,6 +211,14 @@ saves every file in order, and **How to plot** says what to do with the paper be
 > Don't use **Handwriting** for a long text: anything too big for the reachable area is shrunk to fit, and the
 > Selected panel will say "Printed at N% of its real size". Page of writing keeps the writing at full size.
 
+### Starting near the top of the page
+
+With the sheet pushed into the corner, the pen can't reach the top ~38 mm of the page: it sits in front of the
+nozzle, and the nozzle can't go past the back of the bed. To start higher, open **Plotter > Paper** and type
+where the writing should start in **Start writing at** (for example 15 mm below the top edge). InkPlot works out how
+far to slide the sheet forward and shows it under the field, on the canvas and in the plot steps, and each plot
+file records it, so the safety check knows where the paper is. With lined paper on, use **First line** instead.
+
 ## 8. Writing on lined paper
 
 On the **Paper** tab, switch on **Write on lined paper** and measure your sheet in mm: the first line from the top, the

@@ -352,6 +352,12 @@ main { grid-area: main; position: relative; min-width: 0; min-height: 0; backgro
         </div>
         <label class="switch mt"><input type="checkbox" id="two-pass"><span class="knob"></span><span>Turn the sheet round to reach the bottom<small>The bottom of the page is plotted as part 2</small></span></label>
       </section>
+      <section class="sec" id="top-sec">
+        <div class="fields">
+          <label for="top-start">Start writing at<small>mm below the top edge</small></label><div class="unit"><input type="number" id="top-start" step="1" min="3" max="150" placeholder="—"><em>mm</em></div>
+        </div>
+        <div class="place" id="top-place" hidden></div>
+      </section>
       <section class="sec">
         <label class="switch"><input type="checkbox" id="ln-on"><span class="knob"></span><span><b>Write on lined paper</b><small>Enter your paper's line spacing and the writing lines up with it.</small></span></label>
         <div id="ln-box">
@@ -572,7 +578,7 @@ const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const S = { sheets: [{ items: [] }], sheet: 0, items: null, settings: {}, name: 'plot', selected: null,
             show: { safe: true, travel: false, rules: false }, lined: { on: false, first: 30, bottom: 15, left: 30, right: 10, gap: 8 },
-            shift: { a: 0, b: 0 }, place: null, dest: 'plots', theme: null,
+            shift: { a: 0, b: 0 }, top: null, place: null, dest: 'plots', theme: null,
             paper: { w: 210, h: 297 }, two_pass: true, kind: 'plot', done: {}, page: {} };
 S.items = S.sheets[0].items;
 let M = null;                 // machine info from the server
@@ -1029,7 +1035,7 @@ function redo() { if (!future.length) return; history.push(snapshot()); restore(
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => api('/plot/state', { sheets: S.sheets.map(sh => ({ items: cleanItems(sh.items, true) })), sheet: S.sheet,
-    settings: S.settings, name: S.name, selected: S.selected, show: S.show, lined: S.lined, shift: S.shift, dest: S.dest, theme: S.theme,
+    settings: S.settings, name: S.name, selected: S.selected, show: S.show, lined: S.lined, top: S.top, shift: S.shift, dest: S.dest, theme: S.theme,
     paper: S.paper, two_pass: S.two_pass, kind: S.kind, done: S.done, }).catch(() => {}), 400);
 }
 
@@ -1790,6 +1796,7 @@ $('pg-go').onclick = async () => {
     const text = $('pg-text').value, st = chosenStyle($('pg-style').value), where = $('pg-where').value;
     if (!text.trim()) throw new Error('Type something to write first.');
     if (st.engine === 'model') $('pg-res').textContent = 'Writing it with the AI model… new text can take a few minutes.';
+    if (!S.lined.on && S.top) S.lined.first = Math.round((S.top + 0.92 * Math.max(3, S.lined.gap)) * 2) / 2;   // tall letters start at S.top
     const req = { text, style: st.style, engine: st.engine, font: st.font, style_name: st.name || 'Writing',
       lined: S.lined, settings: S.settings, paper: S.paper, two_pass: S.two_pass };
     if (where !== 'replace' && S.lined.on) req.keep_shift = S.shift;
@@ -1805,7 +1812,7 @@ $('pg-go').onclick = async () => {
       kept = where === 'append' ? S.sheets.filter(sh => sh.items.length) : [];
       S.sheets = kept.concat(r.sheets); landAt = kept.length;
     }
-    S.lined.on = true; $('ln-on').checked = true; paintLined(); S.shift = r.shift; S.place = r.placement; renderPlacement();
+    S.lined.on = true; $('ln-on').checked = true; paintLined(); paintTop(); S.shift = r.shift; S.place = r.placement; renderPlacement();
     S.show.rules = true; paintToggles(); drawStage();
     drawRules(); persist();
     S.done = {};
@@ -1979,7 +1986,8 @@ for (const k in LN) $('ln-' + k).addEventListener('change', e => {
 $('ln-on').onchange = e => {
   S.lined.on = e.target.checked; paintLined();
   if (S.lined.on) { S.show.rules = true; paintToggles(); refreshPlacement(); }
-  else { S.shift = { a: 0, b: 0 }; S.place = null; persist(); drawStage(); schedulePlan(); }
+  else { S.shift = { a: 0, b: 0 }; S.place = null; persist(); drawStage(); schedulePlan(); refreshTop(); }
+  paintTop();
 };
 function placementHtml(p, full) {
   if (!p) return '<span class="muted">Measure your paper\'s lines above.</span>';
@@ -1998,7 +2006,7 @@ function renderPlacement() {
 $('viewpart').onclick = e => { const v = e.target.dataset.v; if (!v) return; S.viewPart = v; paintPlacebar(); drawStage(); };
 let placeSeq = 0;
 async function refreshPlacement(force) {
-  if (!S.lined.on && !force) return;
+  if (!S.lined.on && !force) return refreshTop();       // plain paper: the Start writing at position
   const id = ++placeSeq;
   try {
     const p = await api('/plot/placement', { lined: S.lined, settings: S.settings, paper: S.paper, two_pass: S.two_pass });
@@ -2012,6 +2020,39 @@ async function refreshPlacement(force) {
   } catch (e) { if (id === placeSeq) S.place = { error: e.message }; }
   renderPlacement(); persist(); renderJobs();
 }
+/* plain paper: start the writing near the top by moving the sheet forward */
+function paintTop() {
+  $('top-sec').hidden = !!S.lined.on;            // lined paper has its own First line
+  if (document.activeElement !== $('top-start')) $('top-start').value = S.top || '';
+  const box = $('top-place');
+  box.hidden = S.lined.on || !S.top;
+  if (!box.hidden) box.innerHTML = placementHtml(S.topPlace);
+  if (M && M.reach && !S.top) $('top-start').placeholder = Math.ceil(M.reach[1] - (S.shift.a || 0));
+}
+let topSeq = 0;
+async function refreshTop() {
+  if (S.lined.on) return paintTop();
+  const id = ++topSeq;
+  let shift = { a: 0, b: 0 };
+  if (S.top) {
+    try {
+      const p = await api('/plot/topstart', { top: S.top, settings: S.settings, paper: S.paper, two_pass: S.two_pass });
+      if (id !== topSeq) return;
+      S.topPlace = p; shift = p.shift;
+    } catch (e) { if (id !== topSeq) return; S.topPlace = { error: e.message }; }
+  } else S.topPlace = null;
+  const changed = shift.a !== (S.shift.a || 0) || shift.b !== (S.shift.b || 0);
+  S.shift = shift;
+  paintTop(); paintPlacebar();
+  if (changed) { drawStage(); schedulePlan(); }
+  persist(); renderJobs();
+}
+$('top-start').addEventListener('change', e => {
+  const v = parseFloat(e.target.value);
+  S.top = isNaN(v) || v <= 0 ? null : Math.min(150, Math.max(3, Math.round(v)));
+  e.target.value = S.top || '';
+  refreshTop();
+});
 $('z-in').onclick = () => zoomAt(1 / 1.3); $('z-out').onclick = () => zoomAt(1.3); $('z-fit').onclick = fitView; $('z-real').onclick = realView;
 $('undo').onclick = undo; $('redo').onclick = redo;
 function applyTheme() {
@@ -2069,7 +2110,8 @@ async function init() {
   Object.assign(S, { sheets, sheet: Math.min(Math.max(0, saved.sheet | 0), sheets.length - 1), name: saved.name || 'plot', selected: saved.selected || null,
     show: Object.assign({ safe: true, travel: false, rules: false }, saved.show || {}),
     lined: Object.assign({ on: false, first: 30, bottom: 15, left: 30, right: 10, gap: 8 }, saved.lined || {}),
-    shift: Object.assign({ a: 0, b: 0 }, saved.lined && saved.lined.on ? saved.shift || {} : {}),
+    top: saved.top > 0 ? +saved.top : null,
+    shift: Object.assign({ a: 0, b: 0 }, (saved.lined && saved.lined.on) || saved.top > 0 ? saved.shift || {} : {}),
     dest: saved.dest || 'plots', theme: saved.theme || null, paper: Object.assign({ w: 210, h: 297 }, saved.paper || {}),
     two_pass: saved.two_pass !== false, kind: saved.kind || 'plot', done: saved.done || {}, page: saved.page || {} });
   S.items = S.sheets[S.sheet].items;

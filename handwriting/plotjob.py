@@ -1173,6 +1173,42 @@ def placement(req, ext_top=None, ext_bottom=None):
                 warnings=warnings, rows=len(rows), lost=lost, magnet_rows=magnet_rows, lined=L)
 
 
+def top_start(req):
+    """
+    Plain paper: where to put the sheet so writing can start `top` mm below its top edge (the top of the tallest
+    letters). With the sheet in the corner the pen only reaches about 37 mm down, so the sheet goes forward by the
+    difference. Returns the same shape as placement() (shift, steps, why), for one part.
+    """
+    s = settings(req.get('settings'))
+    W, H = paper_of(req)
+    tp = two_pass_of(req)
+    top = max(3.0, float(req.get('top') or 0))
+    base = machine(s, (W, H), tp)
+    if not base['has_offset']:
+        raise ValueError('Calibrate the pen offset first, so InkPlot knows how far the pen reaches.')
+    top0 = base['lim_a']['reach'][1]
+    d = float(max(0, math.ceil(top0 - top)))
+    if d:
+        where = ('put its left edge against the left side of the bed and slide it forward until its top edge is {:g} mm '
+                 'in front of the back edge of the bed. Measure at both ends so it sits square.'.format(d))
+        why = ['The pen can\'t reach the top {:.0f} mm of the sheet in the corner, so it goes {:g} mm forward to start '
+               'writing {:g} mm from the top.'.format(top0, d, top)]
+    else:
+        where = 'push it right into the back-left corner of the bed, top edge against the back.'
+        why = ['With the sheet in the corner the pen already reaches {:.0f} mm from the top, so it stays there.'.format(top0)]
+    dia = magnets.load().get('diameter', 10.0)
+    if d >= dia/2:
+        back = 'one at each back corner, centred on the sheet\'s back edge: half on the sheet, half on the bed behind it'
+    elif d > 0:
+        back = 'one at each back corner, pushed against the back of the bed so it overlaps the sheet\'s edge'
+    else:
+        back = 'one on each of the sheet\'s back corners'
+    steps = ['Part 1: sheet the normal way round (top edge towards the back): ' + where,
+             'Magnets: {}; two more on the front edge of the bed.'.format(back)]
+    return dict(shift=dict(a=d, b=0.0), two_parts=False, steps=steps, why=why, warnings=[], top=top,
+                corner_top=round(top0, 1))
+
+
 def pages(req):
     """
     Flow the Write page's text onto the ruled lines, sheet after sheet, with the
